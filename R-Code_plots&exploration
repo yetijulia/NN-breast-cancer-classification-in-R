@@ -1,10 +1,4 @@
-View(breast.cancer.wisconsin) # erster Ueberblick
-
-#Nutzung des legacy Keras und tensorflow via py_require()
-py_require_legacy_keras()
-py_require("tensorflow")
-
-##### 1.Notwendige Pakete laden #####
+##### 1. Notwendige Pakete laden #####
 install.packages("keras3")
 install.packages("tensorflow")
 install.packages("tidyverse")
@@ -13,10 +7,12 @@ library(keras3)        # Definition und Training neuronaler Netze
 library(tensorflow)   # Backend für keras
 library(tidyverse)    # Datenmanipulation und Visualisierung
 
-##### 2.Daten laden und vorbereiten #####
+py_require("tensorflow") #Python-Umgebung für Tensorflow
+
+
+##### 2. Daten laden und vorbereiten #####
 #Name des Datensatzes kuerzen und Headings hinzufuegen
 wbc <- breast.cancer.wisconsin
-View(wbc)
 colnames(wbc) <- c(
   "ID",
   "ClumpThickness",
@@ -31,41 +27,50 @@ colnames(wbc) <- c(
   "Class"
 )
 
-##### 3.Datenbereinigung und Transformation #####
-# 16 Fehlende Werte entfernen
-wbc <- na.omit(wbc)
-wbc[wbc == "?"] <- NA
+##### 3. Datenbereinigung und Transformation #####
+
+wbc[wbc == "?"] <- NA     
+wbc <- na.omit(wbc)         # 16 Fehlende Werte entfernen
 
 # Zielvariable umkodieren (benign=2 -> 0 und malignant=4 -> 1)
-wbc$Class <- ifelse(wbc$Class == 2,0,1)
+wbc$Class <- ifelse(wbc$Class == 2, 0, 1)
 
-##### 5.Features und Labels trennen #####
+##### 5. Features (Merkmale) und Labels (Klassen) trennen #####
 x <- wbc %>%
-  select(-ID,-Class) %>%   # ? Was bedeutet das Zeichen?
+  select(-ID, -Class) %>%
   as.matrix()
 
 y <- wbc$Class
 
 # Features skalieren
-x <- scale(x) # ? Neuronale Netze sind sehr sensitiv gegenueber unterschiedlichen Skalen -> verhindert numerische Probleme und beschleunigt Training
+x <- scale(x) # Normierung der Skalen (Means der Messwerte vergleichbar machen)
 
+##### 6. Trainings- und Testdaten splitten #####
 
-##### 6.Trainings- und Testdaten splitten #####
+set.seed(123) #Zu
+# Zufall wird festgesetzt -> Zufallswerte werden hier gezogen und spaetere 
+#Zufallsbefehle folgen diesem Seed -> Ziehung ist bei jeder Durchfuehrung gleich
+# evtl. Schleife setzen: je Iteration anderes SetSeed -> Wie stark schwanken 
+#Testgenauigkeiten?
+# Either: train_indices <- sample(1:nrow(x),size=0.8*nrow(x))
+# gehe durch alle Zeilen, entscheide mit Zufallswahrscheinlcihkeit 80%, ob diese Zeile zum Tr oder Testsatz gehoert -> Ziehen ohne Zuruecklegen
+# Warum wird nicht festgelegt, dass das Mischungsverhaeltnis b und m in Tr und Testdaten gleich ist? -> Evtl. nachcodieren
+# Verhaeltnis Training:Test = 80:20 (Standard)
+# OR!
+train_indices <- createDataPartition(y, p = 0.8, list = FALSE) #stratifiziert nach y, sodass Verhaeltnis erhalten bleibt
+# list = FALSE erzeugt Vektor und kann direkt in Training eingespeisst werden (ansonsten nur Liste)
 
-set.seed(123) # ?
-
-train_indices <- sample(1:nrow(x),size=0.8*nrow(x)) # Verhaeltnis Training:Test = 80:20 (Standard)
-
-x_train <- x[train_indices,]
+x_train <- x[train_indices, ]
 y_train <- y[train_indices]
 
-x_test <- x[-train_indices,]
+x_test <- x[-train_indices, ]
 y_test <- y[-train_indices]
 
-# (Testdaten bleiben unbekannt,um Generalisierbarkeit zu pruefen)
+# Kontrolle der Aufteilung der Klassenverhaeltnisse
+prop.table(table(y_train))
+prop.table(table(y_test))
 
-
-##### 7.Erstes neuronales Netz (Basismodell)
+##### 7. Erstes neuronales Netz (Basismodell)
 
 # Architektur laut Aufgabenstellung:
 # 1 Dense Layer
@@ -74,11 +79,13 @@ y_test <- y[-train_indices]
 # Softmax-Output  -> liefert P(Klassen) bei binaeren Outcomes
 
 model_1 <- keras_model_sequential() |>
+  # Hidden Layer
   layer_dense(
     units = 4,
     activation = "relu",
     input_shape = ncol(x_train)
   ) |>
+  # Output Layer
   layer_dense(
     units = 2,
     activation = "softmax"
@@ -86,33 +93,73 @@ model_1 <- keras_model_sequential() |>
 # showed error for tensorflow before -> Anweisung zu Beginn der Session hinzugefuegt
 # ?
 
-##### 8.Modell kompilieren #####
+##### 8. Modell kompilieren ##### Trainieren anhand meiner Daten
 
 model_1 |>
-  compile(
-    optimizer = "adam",                        # robuster Standard-Optimizer
-    loss = "sparse_categorical_crossentropy",# Labels als 0 und 1
-    metrics = "accuracy"                       # leicht interpretierbar
+  compile(                                     # legt fest: wie das NN lernt, was optimiert wird und woran die Leistung gemessen wird
+    optimizer = "adam",                        # robuster Standard-Optimizer -> damit wird globales Minimum gesucht (in 1D)
+    loss = "sparse_categorical_crossentropy",  # Labels als 0 und 1 -> Kostenfunktion -> loss=0, wenn Modell labels immer korrekt vorhersagt
+    metrics = "accuracy"                       # Wie wird Genauigkeit gemessen? -> leicht interpretierbar
   )
 
-##### 9.Modell trainieren #####
+##### 9. Modell trainieren #####
 
 history_1 <- model_1 |>
   fit(
     x_train,
     y_train,
-    epochs = 30,
-    batch_size = 32,
-    validation_split = 0.2
+    epochs = 30,                  # Wie lange trainiert werden soll (Wie oft sollen alle Batches trainiert werden -> Durchlaufe)
+    batch_size = 32,              # Wie viele TR-Daten werden pro Schritt des Optimierers berechnet?
+    validation_split = 0.2        # nicht alle TR-Daten, sondern 20% als Vortest-Daten nach jeder Epoche
   )
 
 # ? -> Erklaerung der Befehle -> was passiert hier?
 
-##### 10.Modell evaluieren #####
+##### 10. Modell evaluieren #####
 
-eval_1 <- model_1 |> evaluate(x_test,y_test)
+eval_1 <- model_1 |> evaluate(x_test, y_test)
 
-##### 11.Netzwerk erweitern (zweites Dense-Layer)
+##### 11. Netzwerk erweitern (zweites Dense-Layer)
+
+model_1.1 <- keras_model_sequential() |>
+  
+  # Hidden Layer
+  layer_dense(
+    units = 8,
+    activation = "relu",
+    input_shape = ncol(x_train)
+  ) |>
+  
+  # Output Layer
+  layer_dense(
+    units = 2,
+    activation = "softmax"
+  )
+
+model_1.1 |>
+  compile(
+    optimizer = "adam",
+    loss = "sparse_categorical_crossentropy",
+    metrics = "accuracy"
+  )
+
+history_1.1 <- model_1.1 |>
+  fit(
+    x_train,
+    y_train,
+    epochs = 30,                 # erst ein Parameter veraendern, dann andere
+    batch_size = 16,
+    validation_split = 0.5
+  )
+
+##### 12. Modelle tabellarisch vergleichen #####
+
+eval_1.1 <- model_1.1 |> evaluate(x_test, y_test)
+#  2. Dense Layer
+#Unit-Anzahl erhöhen
+#Anzahl Epochen erhöhen
+#Batch-size erhöhen
+
 
 model_2 <- keras_model_sequential() |>
   layer_dense(
@@ -140,18 +187,18 @@ history_2 <- model_2 |>
   fit(
     x_train,
     y_train,
-    epochs = 50,
+    epochs = 50,                 # erst ein Parameter veraendern, dann andere
     batch_size = 16,
     validation_split = 0.2
   )
 
-##### 12.Modelle tabellarisch vergleichen #####
+##### 12. Modelle tabellarisch vergleichen #####
 
-eval_2 <- model_2 |> evaluate(x_test,y_test) # auch Evaluation von Model 2 als Variable speichern
+eval_2 <- model_2 |> evaluate(x_test, y_test) # auch Evaluation von Model 2 als Variable speichern
 
 # Accuracy extrahieren
 results <- tibble(
-  Modell = c("1 Dense (4 Units)","2 Dense (8+4 Units)"),
+  Modell = c("1 Dense (4 Units)", "2 Dense (8+4 Units)"),
   Genauigkeit = c(
     as.numeric(eval_1["accuracy"]),
     as.numeric(eval_2["accuracy"])
@@ -161,13 +208,13 @@ results <- tibble(
 results
 
 
-##### 13.Epochen-Einfluss graphisch dargestellt #####
+##### 13. Epochen-Einfluss graphisch dargestellt #####
 
 plot(history_2)
 plot(history_1)
-# Zeigt Trainingsgenauigkeit vs.Validierungsgenauigkeit und Overfitting-Tendenzen
+# Zeigt Trainingsgenauigkeit vs. Validierungsgenauigkeit und Overfitting-Tendenzen
 
-##### 14.Confusion Matrix #####
+##### 14. Confusion Matrix #####
 
 ### 14.1 Vorhersagen erzeugen
 
@@ -175,9 +222,9 @@ plot(history_1)
 pred_prob_1 <- model_1 |> predict(x_test)
 pred_prob_2 <- model_2 |> predict(x_test)
 
-# Klassen (0= benign,1=malignant)
-pred_class_1 <- apply(pred_prob_1,1,which.max) - 1
-pred_class_2 <- apply(pred_prob_2,1,which.max) - 1
+# Klassen (0= benign, 1=malignant)
+pred_class_1 <- apply(pred_prob_1, 1, which.max) - 1
+pred_class_2 <- apply(pred_prob_2, 1, which.max) - 1
 
 ### 14.2 Confusion Matrix berechnen
 install.packages("caret")
@@ -187,12 +234,12 @@ cm_1 <- confusionMatrix(
   factor(pred_class_1,
          levels = c(0,1),
          labels = c("benigne","maligne")
-         ),
+  ),
   factor(
     y_test,
     levels = c(0,1),
-    labels = c("benigne","maligne")
-    )
+    labels = c("benigne", "maligne")
+  )
 )
 
 cm_2 <- confusionMatrix(
@@ -203,7 +250,7 @@ cm_2 <- confusionMatrix(
   factor(
     y_test,
     levels = c(0,1),
-    labels = c("benigne","maligne")
+    labels = c("benigne", "maligne")
   )
 )
 
@@ -220,14 +267,14 @@ cm_df_1 <- as.data.frame(cm_1$table) |>
 cm_df_2 <- as.data.frame(cm_2$table) |>
   mutate(Modell = "Modell 2: 2 Dense (8+4 Units)")
 
-cm_all <- bind_rows(cm_df_1,cm_df_2)
+cm_all <- bind_rows(cm_df_1, cm_df_2)
 
 # Gemeinsame Graphik
 
-ggplot(cm_all,aes(x = Reference,y = Prediction,fill = Freq)) +
+ggplot(cm_all, aes(x = Reference, y = Prediction, fill = Freq)) +
   geom_tile(color = "white") +
-  geom_text(aes(label = Freq),size = 5) +
-  scale_fill_gradient(low = "lightblue",high = "cornflowerblue") +
+  geom_text(aes(label = Freq), size = 5) +
+  scale_fill_gradient(low = "lightblue", high = "cornflowerblue") +
   facet_wrap(~ Modell) +
   labs(
     title = "Vergleich der Confusion Matrices",
@@ -244,13 +291,13 @@ ggplot(cm_all,aes(x = Reference,y = Prediction,fill = Freq)) +
   )
 
 
-##### 15.ROC-Kurve & AUC #####
+##### 15. ROC-Kurve & AUC #####
 
 ### 15.1 Wahrscheinlichkeiten für Klasse "malignant"
 library(pROC)
 
-roc_1 <- roc(y_test,pred_prob_1[,2])
-roc_2 <- roc(y_test,pred_prob_2[,2])
+roc_1 <- roc(y_test, pred_prob_1[, 2])
+roc_2 <- roc(y_test, pred_prob_2[, 2])
 
 roc_1 # Area under the curve = 0.9915
 roc_2 # AUC = 0.9872
@@ -259,26 +306,26 @@ roc_2 # AUC = 0.9872
 ### 15.2 ROC-Kurve plotten
 # ? Warum sieht die Kurve so aus??
 
-plot(roc_1,col = "cornflowerblue",main = "ROC-Kurve")
-lines(roc_2,col = "aquamarine3")
+plot(roc_1, col = "cornflowerblue", main = "ROC-Kurve")
+lines(roc_2, col = "aquamarine3")
 
 legend(
   "bottomright",
   legend = c(
-    paste("Modell 1 (AUC =",round(auc(roc_1),3),")"),
-    paste("Modell 2 (AUC =",round(auc(roc_2),3),")")
+    paste("Modell 1 (AUC =", round(auc(roc_1), 3), ")"),
+    paste("Modell 2 (AUC =", round(auc(roc_2), 3), ")")
   ),
-  col = c("cornflowerblue","aquamarine3"),
+  col = c("cornflowerblue", "aquamarine3"),
   lwd = 2
 )
 
-##### 16.Hyperparameter-Tabelle
-# Vergleicht: Netzwerkstruktur,Epochen,Batch-Size,Test-Accuracy,AUC
+##### 16. Hyperparameter-Tabelle
+# Vergleicht: Netzwerkstruktur, Epochen, Batch-Size, Test-Accuracy, AUC
 
 hyper_results <- tibble(
-  Modell = c("1 Dense (4)","2 Dense (8+4)"),
-  Epochen = c(30,50),
-  Batch_Size = c(32,16),
+  Modell = c("1 Dense (4)", "2 Dense (8+4)"),
+  Epochen = c(30, 50),
+  Batch_Size = c(32, 16),
   Accuracy = c(
     as.numeric(eval_1["accuracy"]),
     as.numeric(eval_2["accuracy"])
@@ -290,3 +337,276 @@ hyper_results <- tibble(
 )
 
 hyper_results
+
+##### Zusatz: Crossvalidation des Model 1 #####
+
+# Folds erzeugen
+
+library(caret)
+set.seed(123)
+
+folds <- createFolds(y_train, k = 5, list = TRUE) # 5 "folds" erstellt
+
+# Modell-Funktionen definieren
+
+build_model <- function(input_dim) {
+  keras_model_sequential() |>
+    layer_dense(
+      units = 4,
+      activation = "relu",
+      input_shape = input_dim
+    ) |>
+    layer_dense(
+      units = 2,
+      activation = "softmax"
+    ) |>
+    compile(
+      optimizer = "adam",
+      loss = "sparse_categorical_crossentropy",
+      metrics = "accuracy"
+    )
+}
+
+# Cross-Validation durchfuehren # jedes Fold hat eigenes TR- und Test-Set und eigenes Modell
+
+cv_results <- tibble(
+  Fold = integer(),
+  Accuracy = numeric()
+)
+
+for (i in seq_along(folds)) {
+  
+  test_idx <- folds[[i]]
+  train_idx <- setdiff(seq_len(nrow(x_train)), test_idx)
+  
+  x_tr <- x_train[train_idx, ]
+  y_tr <- y_train[train_idx]
+  
+  x_val <- x_train[test_idx, ]
+  y_val <- y_train[test_idx]
+  
+  model_cv <- build_model(input_dim = ncol(x_train))
+  
+  model_cv |> fit(
+    x_tr, y_tr,
+    epochs = 30,
+    batch_size = 32,
+    verbose = 0
+  )
+  
+  eval <- model_cv |> evaluate(x_val, y_val, verbose = 0)
+  
+  cv_results <- cv_results |>
+    add_row(
+      Fold = i,
+      Accuracy = as.numeric(eval["accuracy"])
+    )
+}
+
+# Ergebnisse 
+cv_results
+# A tibble: 5 × 2
+#Fold Accuracy
+#<int>    <dbl>
+#  1     1    0.982
+#2     2    0.954
+#3     3    0.973
+#4     4    0.972
+#5     5    0.936
+
+# Zusammenfassung
+cv_summary <- cv_results |>
+  summarise(
+    Mittelwert = mean(Accuracy),
+    SD = sd(Accuracy)
+  )
+
+cv_summary
+# A tibble: 1 × 2
+#Mittelwert     SD
+#<dbl>  <dbl>
+#  1      0.963 0.0184
+
+# Grafische Darstellung
+ggplot(cv_results, aes(x = factor(Fold), y = Accuracy)) +
+  geom_col(fill = "cornflowerblue") +
+  geom_hline(
+    yintercept = mean(cv_results$Accuracy),
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "5-fold Cross-Validation – Modell 1",
+    x = "Fold",
+    y = "Accuracy"
+  ) +
+  theme_minimal()
+
+# Interpretation:
+# Hoher Mittelwert -> Gutes Modell
+# Niedrige Standardabweichung -> stabiles Modell
+# -> Das Modell ist nicht stark abhaengig vom Datensplit
+
+
+
+
+
+##### weitere Modelle #####
+
+history_1.2 <- model_1 |>         
+  fit(
+    x_train,
+    y_train,
+    epochs = 50,                  # Wie lange trainiert werden soll (Wie oft sollen alle Batches trainiert werden -> Durchlaufe)
+    batch_size = 32,              # Wie viele TR-Daten werden pro Schritt des Optimierers berechnet?
+    validation_split = 0.2 
+  )
+
+history_1.3 <- model_1 |>
+  fit(
+    x_train,
+    y_train,
+    epochs = 30,                  # Wie lange trainiert werden soll (Wie oft sollen alle Batches trainiert werden -> Durchlaufe)
+    batch_size = 16,              # Wie viele TR-Daten werden pro Schritt des Optimierers berechnet?
+    validation_split = 0.2 
+  )
+
+history_1.2 <- model_1 |>
+  fit(
+    x_train,
+    y_train,
+    epochs = 30,                  # Wie lange trainiert werden soll (Wie oft sollen alle Batches trainiert werden -> Durchlaufe)
+    batch_size = 32,              # Wie viele TR-Daten werden pro Schritt des Optimierers berechnet?
+    validation_split = 0.3 
+  )
+##### 12. Modelle tabellarisch vergleichen #####
+
+eval_2 <- model_2 |> evaluate(x_test, y_test) # auch Evaluation von Model 2 als Variable speichern
+
+
+
+# 3. Vergleich der Trainingsverlaufe beider Modelle
+
+# Keras bietet eine eingebaute Plot-Funktion
+plot(history_1) + ggtitle("Basis-Modell (9-4-2)")
+plot(history_2) + ggtitle("Optimiertes Modell (9-8-4-2)")
+
+epochs_1 <- length(history_1$metrics$accuracy)
+epochs_2 <- length(history_2$metrics$accuracy)
+# Um beide direkt zu vergleichen, können wir die Daten kombinieren:
+compare_df <- data.frame(
+  epoch = c(1: epochs_1, 1:epochs_2),
+  accuracy = c(history_1$metrics$accuracy, history_2$metrics$accuracy),
+  model = c(rep("Basis", epochs_1),rep("Optimiert",epochs_2))
+)
+
+library(ggplot2)
+ggplot(compare_df, aes(x = epoch, y = accuracy, color = model)) +
+  geom_line(size = 1) +
+  theme_minimal() +
+  labs(title = "Lernkurven-Vergleich: Genauigkeit",
+       x = "Epoche", y = "Trainings-Accuracy")
+
+
+
+
+# 1. Vorhersagen für die Testdaten generieren
+# Das Modell gibt Wahrscheinlichkeiten für beide Klassen aus
+y_pred_probs <- model_1 %>% predict(x_test)
+
+# Die Klasse mit der höchsten Wahrscheinlichkeit wählen (0 oder 1)
+y_pred <- apply(y_pred_probs, 1, which.max) - 1
+
+# 2. Konfusionsmatrix berechnen (mit dem Paket 'caret')
+library(caret)
+cm <- confusionMatrix(as.factor(y_pred), as.factor(y_test))
+
+# 3. Die Matrix anzeigen
+print(cm$table)
+
+# 4. Schön visualisieren mit ggplot2
+library(ggplot2)
+cm_df <- as.data.frame(cm$table)
+
+ggplot(cm_df, aes(x = Reference, y = Prediction, fill = Freq)) +
+  geom_tile() +
+  geom_text(aes(label = Freq), color = "white", size = 8) +
+  scale_fill_gradient(low = "cornflowerblue", high = "forestgreen") +
+  labs(x = "Tatsächliche Diagnose (Wahrheit)", 
+       y = "Vorhersage des Modells 1", 
+       title = "Konfusionsmatrix: Brustkrebs-Klassifikation") +
+  theme_minimal()
+
+
+
+
+# Tabellarischer Vergleich der Modelle (mit Sensi und Spezi)
+
+library(caret)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Funktion zur Extraktion der Metriken
+get_metrics <- function(model, x_test, y_test, label) {
+  probs <- model %>% predict(x_test)
+  preds <- as.factor(apply(probs, 1, which.max) - 1)
+  true_vals <- as.factor(y_test)
+  
+  cm <- confusionMatrix(preds, true_vals, positive = "1") # "1" = Malignant
+  
+  return(data.frame(
+    Modell = label,
+    Accuracy = cm$overall["Accuracy"],
+    Sensitivity = cm$byClass["Sensitivity"], # Erkennt bösartige Tumore
+    Specificity = cm$byClass["Specificity"]  # Erkennt gutartige Proben
+  ))
+}
+
+# Metriken für beide Modelle sammeln
+vergleich_df <- rbind(
+  get_metrics(model_1, x_test, y_test, "Netzwerk 9-4-2"),
+  get_metrics(model_2, x_test, y_test, "Netzwerk 9-8-4-2")
+)
+
+# 1. Tabelle anzeigen
+print(vergleich_df)
+
+# 2. Grafischer Vergleich
+vergleich_long <- pivot_longer(vergleich_df, cols = -Modell, names_to = "Metrik", values_to = "Wert")
+
+ggplot(vergleich_long, aes(x = Metrik, y = Wert, fill = Modell)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  ylim(0, 1) +
+  geom_text(aes(label = round(Wert, 3)), position = position_dodge(0.9), vjust = -0.5) +
+  scale_fill_manual(values = c("Netzwerk 9-4-2" = "#3498db", "Netzwerk 9-8-4-2" = "#2ecc71")) +
+  theme_minimal() +
+  labs(title = "Medizinischer Leistungsvergleich",
+       subtitle = "Accuracy vs. Sensitivität vs. Spezifität",
+       y = "Wert (0 bis 1)")
+
+
+##### Plot Trainings- vs. Testdaten #####
+# 1. Anzahl der Zeilen (Beobachtungen) berechnen
+n_train <- nrow(x_train)
+n_test <- nrow(x_test)
+
+# 2. Daten für die Grafik vorbereiten
+split_data <- data.frame(
+  Datensatz = c("Training", "Test"),
+  Anzahl = c(n_train, n_test)
+)
+
+# 3. Visualisierung mit ggplot2
+library(ggplot2)
+
+ggplot(split_data, aes(x = Datensatz, y = Anzahl, fill = Datensatz)) +
+  geom_bar(stat = "identity", width = 0.6) +
+  geom_text(aes(label = Anzahl), vjust = -0.5, size = 5) +
+  scale_fill_manual(values = c("Training" = "#3498db", "Test" = "#e67e22")) +
+  theme_minimal() +
+  labs(title = "Datenaufteilung (Train/Test)",
+       subtitle = paste("Gesamtanzahl N =", n_train + n_test),
+       y = "Anzahl der Beobachtungen",
+       x = "") +
+  theme(legend.position = "none")
+
