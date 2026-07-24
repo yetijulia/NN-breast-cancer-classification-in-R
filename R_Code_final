@@ -1,0 +1,459 @@
+# ==============================================================================
+# PROJEKT: Klassifikation von Brustkrebs-Zellmerkmalen
+# ARCHITEKTUR: Basismodell (9-4-2) vs. Optimiertes Netzwerk (9-8-4-2)
+# ==============================================================================
+# 1. SETUP & BIBLIOTHEKEN ------------------------------------------------------
+library(keras3) # Neuronale Netze
+library(tensorflow) # Backend
+library(tidyverse) # Datenverarbeitung & ggplot2
+library(caret) # Daten-Splitting & Evaluation
+library(tibble) # Tabellen-Handling
+# Python-Umgebung initialisieren
+py_
+require("tensorflow")
+# 2. DATENAUFBEREITUNG ---------------------------------------------------------
+wbc <- breast.cancer.wisconsin
+colnames(wbc) <- c(
+"ID"
+,
+"ClumpThickness"
+,
+"UniformityCellSize"
+,
+"UniformityCellShape"
+,
+"MarginalAdhesion"
+,
+"SingleEpithelialCellSize"
+,
+"BareNuclei"
+,
+"BlandChromatin"
+,
+"NormalNucleoli"
+,
+"Mitoses"
+,
+"Class"
+)
+# Datenbereinigung
+wbc[wbc == "?"] <- NA
+wbc <- na.omit(wbc) # 16 fehlende Werte entfernen
+# Zielvariable umkodieren (benign=2 -> 0, malignant=4 -> 1)
+wbc$Class <- ifelse(wbc$Class == 2, 0, 1)
+# Features und Labels trennen
+x <- wbc %>% select(-ID,
+y <- wbc$Class
+-Class) %>% as.matrix()
+# Skalierung der Features (Normierung)
+x <- scale(x)
+# Train-Test-Split (80/20)
+set.seed(123)
+train
+_
+indices <- createDataPartition(y, p = 0.8, list = FALSE)
+x
+train <- x[train
+_
+_
+y_
+train <- y[train
+_
+x
+test <- x[-train
+_
+_
+y_
+test <- y[-train
+_
+indices, ]
+indices]
+indices, ]
+indices]
+# 3. MODELLIERUNG --------------------------------------------------------------
+# --- Modell 1: Basismodell (9-4-2) ---
+model
+_
+layer
+layer
+1 <- keras
+model
+_
+_
+sequential() |>
+_
+dense(units = 4, activation = "relu"
+, input
+_
+shape = ncol(x
+_
+_
+dense(units = 2, activation = "softmax")
+train)) |>
+model
+_
+1 |> compile(
+optimizer = "adam"
+,
+loss = "sparse
+_
+categorical
+_
+crossentropy"
+metrics = "accuracy"
+,
+)
+history_
+1 <- model
+_
+1 |> fit(
+x
+_
+train, y_
+train,
+epochs = 30, batch
+_
+size = 32, validation
+_
+split = 0.2, verbose = 0
+)
+# --- Modell 2: Optimiertes Netzwerk (9-8-4-2) ---
+model
+_
+layer
+2.4 <- keras
+model
+_
+_
+sequential() |>
+_
+dense(units = 8, activation = "relu"
+, input
+_
+shape = ncol(x
+_
+train)) |>
+layer
+layer
+_
+dense(units = 4, activation = "relu") |>
+_
+dense(units = 2, activation = "softmax")
+model
+_
+2.4 |> compile(
+optimizer = "adam"
+,
+loss = "sparse
+_
+categorical
+_
+crossentropy"
+metrics = "accuracy"
+,
+)
+history_
+2.4 <- model
+_
+2.4 |> fit(
+x
+_
+train, y_
+train,
+epochs = 30, batch
+_
+size = 32, validation
+_
+split = 0.2, verbose = 0
+)
+# 4. EVALUATION & KONFUSIONSMATRIX ---------------------------------------------
+# Ergebnisse vergleichen
+eval
+eval
+1 <- model
+_
+_
+1 |> evaluate(x
+_
+test, y_
+test, verbose = 0)
+2.4 <- model
+_
+_
+2.4 |> evaluate(x
+_
+test, y_
+test, verbose = 0)
+nn
+_
+vergleich <- tibble(
+Modell = c("Basis (9-4-2)"
+,
+"Optimiert (9-8-4-2)"),
+Test
+_
+Genauigkeit = c(as.numeric(eval
+_
+1["accuracy"]),
+as.numeric(eval
+_
+2.4["accuracy"]))
+)
+print(nn
+_
+vergleich)
+# Vorhersagen für Confusion Matrix
+pred
+pred
+class
+1 <- model
+_
+_
+_
+1 |> predict(x
+_
+test) |> apply(1, which.max) - 1
+class
+2.4 <- model
+_
+_
+_
+2.4 |> predict(x
+_
+test) |> apply(1, which.max) - 1
+cm
+_
+1 <- confusionMatrix(factor(pred
+class
+_
+_
+1, levels=0:1,
+labels=c("benigne"
+,
+"maligne")),
+factor(y_
+test, levels=0:1, labels=c("benigne"
+cm
+_
+2.4 <- confusionMatrix(factor(pred
+class
+_
+_
+2.4, levels=0:1,
+labels=c("benigne"
+,
+"maligne")),
+factor(y_
+test, levels=0:1, labels=c("benigne"
+,
+"maligne")))
+,
+"maligne")))
+# Visualisierung der Confusion Matrices
+cm
+all <- bind
+rows(
+_
+_
+as.data.frame(cm
+_
+1$table) |> mutate(Modell = "Modell 1 (9-4-2)"),
+as.data.frame(cm
+_
+2.4$table) |> mutate(Modell = "Modell 2 (9-8-4-2)")
+)
+ggplot(cm
+_
+all, aes(x = Reference, y = Prediction, fill = Freq)) +
+geom
+tile(color = "white") +
+_
+geom
+_
+text(aes(label = Freq), size = 5) +
+scale
+fill
+_
+_gradient(low = "lightblue"
+, high = "cornflowerblue") +
+facet
+_
+wrap(~ Modell) +
+theme
+minimal() +
+_
+labs(title = "Vergleich der Confusion Matrices"
+, x = "Wahre Diagnose"
+"Vorhergesagte Diagnose")
+, y =
+# 5. CROSS-VALIDATION & STABILITÄT ---------------------------------------------
+run
+cv
+_
+_
+sparse <- function(model
+_
+type, folds, x
+_
+data, y_
+data) {
+results <- c()
+for(i in 1:length(folds)) {
+test
+idx <- folds[[i]]
+_
+model <- keras
+model
+_
+_
+sequential()
+if(model
+_
+type == "Basis (9-4-2)") {
+model %>% layer
+_
+dense(4,
+'relu'
+, input
+_
+shape = 9) %>% layer
+_
+} else {
+model %>% layer
+_
+dense(8,
+'relu'
+, input
+_
+shape = 9) %>% layer
+_
+layer
+_
+dense(2,
+'softmax')
+dense(2,
+'softmax')
+dense(4,
+'relu') %>%
+}
+model %>% compile(optimizer = 'adam'
+metrics = 'accuracy')
+, loss = 'sparse
+_
+categorical
+_
+crossentropy'
+,
+}
+model %>% fit(x
+data[-test
+_
+_
+idx,], y_
+data[-test
+_
+idx], epochs = 25, verbose = 0)
+res <- model %>% evaluate(x
+data[test
+_
+_
+idx,], y_
+data[test
+_
+idx], verbose = 0)
+results[i] <- res["accuracy"]
+cat("Fold"
+, i,
+"für"
+, model
+_
+type,
+"fertig...\n")
+return(results)
+}
+# Durchführung CV
+folds <- createFolds(y_
+train, k = 5, list = TRUE)
+res
+basis
+_
+_
+sparse <- run
+_
+res
+_
+opt
+_
+sparse <- run
+cv
+cv
+_
+sparse("Basis (9-4-2)"
+_
+_
+sparse("Optimiert (9-8-4-2)"
+, folds, x
+_
+train, y_
+train)
+, folds, x
+_
+train, y_
+train)
+# Boxplot Visualisierung
+cv
+_
+compare
+df <- data.frame(
+_
+Acc = as.numeric(c(res
+basis
+_
+_
+sparse, res
+_
+opt
+_
+sparse)),
+Modell = as.factor(c(rep("Basis (9-4-2)"
+, 5), rep("Optimiert (9-8-4-2)"
+, 5)))
+)
+ggplot(cv
+_
+compare
+_
+df, aes(x = Modell, y = Acc, fill = Modell)) +
+geom
+_
+boxplot(width = 0.5, outlier.shape = NA) +
+geom
+_jitter(width = 0.1, size = 3, alpha = 0.6) +
+scale
+_y_
+continuous(limits = c(0.8, 1.0), breaks = seq(0.8, 1.0, 0.02)) +
+theme
+minimal() +
+_
+scale
+fill
+manual(values = c("Basis (9-4-2)" = "cornflowerblue"
+_
+_
+,
+2)" = "aquamarine3")) +
+labs(title = "Stabilitätsvergleich der Modelle"
+, subtitle = "5-Fold Cross-
+Validation"
+, y = "Genauigkeit")
+# Finale Statistik
+summary_
+stats <- cv
+_
+compare
+_
+df %>% group_
+by(Modell) %>%
+summarise(Mittelwert = mean(Acc), StdAbweichung = sd(Acc))
+print(summary_
+stats)
