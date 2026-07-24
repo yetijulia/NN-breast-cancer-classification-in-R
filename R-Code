@@ -1,0 +1,292 @@
+View(breast.cancer.wisconsin) # erster Ueberblick
+
+#Nutzung des legacy Keras und tensorflow via py_require()
+py_require_legacy_keras()
+py_require("tensorflow")
+
+##### 1.Notwendige Pakete laden #####
+install.packages("keras3")
+install.packages("tensorflow")
+install.packages("tidyverse")
+
+library(keras3)        # Definition und Training neuronaler Netze
+library(tensorflow)   # Backend für keras
+library(tidyverse)    # Datenmanipulation und Visualisierung
+
+##### 2.Daten laden und vorbereiten #####
+#Name des Datensatzes kuerzen und Headings hinzufuegen
+wbc <- breast.cancer.wisconsin
+View(wbc)
+colnames(wbc) <- c(
+  "ID",
+  "ClumpThickness",
+  "UniformityCellSize",
+  "UniformityCellShape",
+  "MarginalAdhesion",
+  "SingleEpithelialCellSize",
+  "BareNuclei",
+  "BlandChromatin",
+  "NormalNucleoli",
+  "Mitoses",
+  "Class"
+)
+
+##### 3.Datenbereinigung und Transformation #####
+# 16 Fehlende Werte entfernen
+wbc <- na.omit(wbc)
+wbc[wbc == "?"] <- NA
+
+# Zielvariable umkodieren (benign=2 -> 0 und malignant=4 -> 1)
+wbc$Class <- ifelse(wbc$Class == 2,0,1)
+
+##### 5.Features und Labels trennen #####
+x <- wbc %>%
+  select(-ID,-Class) %>%   # ? Was bedeutet das Zeichen?
+  as.matrix()
+
+y <- wbc$Class
+
+# Features skalieren
+x <- scale(x) # ? Neuronale Netze sind sehr sensitiv gegenueber unterschiedlichen Skalen -> verhindert numerische Probleme und beschleunigt Training
+
+
+##### 6.Trainings- und Testdaten splitten #####
+
+set.seed(123) # ?
+
+train_indices <- sample(1:nrow(x),size=0.8*nrow(x)) # Verhaeltnis Training:Test = 80:20 (Standard)
+
+x_train <- x[train_indices,]
+y_train <- y[train_indices]
+
+x_test <- x[-train_indices,]
+y_test <- y[-train_indices]
+
+# (Testdaten bleiben unbekannt,um Generalisierbarkeit zu pruefen)
+
+
+##### 7.Erstes neuronales Netz (Basismodell)
+
+# Architektur laut Aufgabenstellung:
+# 1 Dense Layer
+# 4 Units
+# ReLU-Aktivierung
+# Softmax-Output  -> liefert P(Klassen) bei binaeren Outcomes
+
+model_1 <- keras_model_sequential() |>
+  layer_dense(
+    units = 4,
+    activation = "relu",
+    input_shape = ncol(x_train)
+  ) |>
+  layer_dense(
+    units = 2,
+    activation = "softmax"
+  )
+# showed error for tensorflow before -> Anweisung zu Beginn der Session hinzugefuegt
+# ?
+
+##### 8.Modell kompilieren #####
+
+model_1 |>
+  compile(
+    optimizer = "adam",                        # robuster Standard-Optimizer
+    loss = "sparse_categorical_crossentropy",# Labels als 0 und 1
+    metrics = "accuracy"                       # leicht interpretierbar
+  )
+
+##### 9.Modell trainieren #####
+
+history_1 <- model_1 |>
+  fit(
+    x_train,
+    y_train,
+    epochs = 30,
+    batch_size = 32,
+    validation_split = 0.2
+  )
+
+# ? -> Erklaerung der Befehle -> was passiert hier?
+
+##### 10.Modell evaluieren #####
+
+eval_1 <- model_1 |> evaluate(x_test,y_test)
+
+##### 11.Netzwerk erweitern (zweites Dense-Layer)
+
+model_2 <- keras_model_sequential() |>
+  layer_dense(
+    units = 8,
+    activation = "relu",
+    input_shape = ncol(x_train)
+  ) |>
+  layer_dense(
+    units = 4,
+    activation = "relu"
+  ) |>
+  layer_dense(
+    units = 2,
+    activation = "softmax"
+  )
+
+model_2 |>
+  compile(
+    optimizer = "adam",
+    loss = "sparse_categorical_crossentropy",
+    metrics = "accuracy"
+  )
+
+history_2 <- model_2 |>
+  fit(
+    x_train,
+    y_train,
+    epochs = 50,
+    batch_size = 16,
+    validation_split = 0.2
+  )
+
+##### 12.Modelle tabellarisch vergleichen #####
+
+eval_2 <- model_2 |> evaluate(x_test,y_test) # auch Evaluation von Model 2 als Variable speichern
+
+# Accuracy extrahieren
+results <- tibble(
+  Modell = c("1 Dense (4 Units)","2 Dense (8+4 Units)"),
+  Genauigkeit = c(
+    as.numeric(eval_1["accuracy"]),
+    as.numeric(eval_2["accuracy"])
+  )
+)
+
+results
+
+
+##### 13.Epochen-Einfluss graphisch dargestellt #####
+
+plot(history_2)
+plot(history_1)
+# Zeigt Trainingsgenauigkeit vs.Validierungsgenauigkeit und Overfitting-Tendenzen
+
+##### 14.Confusion Matrix #####
+
+### 14.1 Vorhersagen erzeugen
+
+# Vorhersage-Wahrscheinlichkeiten
+pred_prob_1 <- model_1 |> predict(x_test)
+pred_prob_2 <- model_2 |> predict(x_test)
+
+# Klassen (0= benign,1=malignant)
+pred_class_1 <- apply(pred_prob_1,1,which.max) - 1
+pred_class_2 <- apply(pred_prob_2,1,which.max) - 1
+
+### 14.2 Confusion Matrix berechnen
+install.packages("caret")
+library(caret)
+
+cm_1 <- confusionMatrix(
+  factor(pred_class_1,
+         levels = c(0,1),
+         labels = c("benigne","maligne")
+         ),
+  factor(
+    y_test,
+    levels = c(0,1),
+    labels = c("benigne","maligne")
+    )
+)
+
+cm_2 <- confusionMatrix(
+  factor(pred_class_2,
+         levels = c(0,1),
+         labels = c("benigne","maligne")
+  ),
+  factor(
+    y_test,
+    levels = c(0,1),
+    labels = c("benigne","maligne")
+  )
+)
+
+cm_1
+cm_2
+
+### Graphische Darstellung der Confusion Matrix
+library(tidyverse)
+
+# Als Dataframes speichern
+cm_df_1 <- as.data.frame(cm_1$table) |>
+  mutate(Modell = "Modell 1: 1 Dense (4 Units)")
+
+cm_df_2 <- as.data.frame(cm_2$table) |>
+  mutate(Modell = "Modell 2: 2 Dense (8+4 Units)")
+
+cm_all <- bind_rows(cm_df_1,cm_df_2)
+
+# Gemeinsame Graphik
+
+ggplot(cm_all,aes(x = Reference,y = Prediction,fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq),size = 5) +
+  scale_fill_gradient(low = "lightblue",high = "cornflowerblue") +
+  facet_wrap(~ Modell) +
+  labs(
+    title = "Vergleich der Confusion Matrices",
+    x = "Wahre Diagnose",
+    y = "Vorhergesagte Diagnose",
+    fill = "Anzahl"
+  ) +
+  theme_minimal() +
+  theme(
+    text = element_text(size = 13),
+    strip.text = element_text(face = "bold"),
+    axis.title.x = element_text(margin = margin(t = 15)),
+    axis.title.y = element_text(margin = margin(r = 15))
+  )
+
+
+##### 15.ROC-Kurve & AUC #####
+
+### 15.1 Wahrscheinlichkeiten für Klasse "malignant"
+library(pROC)
+
+roc_1 <- roc(y_test,pred_prob_1[,2])
+roc_2 <- roc(y_test,pred_prob_2[,2])
+
+roc_1 # Area under the curve = 0.9915
+roc_2 # AUC = 0.9872
+# Output: pred_prob in 90 controls (y_test 0) < 47 cases (y_test 1)
+
+### 15.2 ROC-Kurve plotten
+# ? Warum sieht die Kurve so aus??
+
+plot(roc_1,col = "cornflowerblue",main = "ROC-Kurve")
+lines(roc_2,col = "aquamarine3")
+
+legend(
+  "bottomright",
+  legend = c(
+    paste("Modell 1 (AUC =",round(auc(roc_1),3),")"),
+    paste("Modell 2 (AUC =",round(auc(roc_2),3),")")
+  ),
+  col = c("cornflowerblue","aquamarine3"),
+  lwd = 2
+)
+
+##### 16.Hyperparameter-Tabelle
+# Vergleicht: Netzwerkstruktur,Epochen,Batch-Size,Test-Accuracy,AUC
+
+hyper_results <- tibble(
+  Modell = c("1 Dense (4)","2 Dense (8+4)"),
+  Epochen = c(30,50),
+  Batch_Size = c(32,16),
+  Accuracy = c(
+    as.numeric(eval_1["accuracy"]),
+    as.numeric(eval_2["accuracy"])
+  ),
+  AUC = c(
+    as.numeric(auc(roc_1)),
+    as.numeric(auc(roc_2))
+  )
+)
+
+hyper_results
